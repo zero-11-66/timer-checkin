@@ -219,11 +219,27 @@
   .task-calendar-card .day-count { font-size: 7px; }
   .task-calendar-card .day.outside { cursor: default; }
   .task-calendar-card .day.outside:hover { background: transparent; }
-  .task-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e7dfd0; color: var(--muted); font-size: 10px; }
-  .task-all-btn { border: 0; background: transparent; padding: 0; color: var(--forest); font-size: 10px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+  .task-card-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e7dfd0; color: var(--muted); font-size: 10px; }
+  .task-card-actions { display: flex; align-items: center; gap: 8px; }
+  .task-all-btn, .task-archive-btn { border: 0; background: transparent; padding: 0; color: var(--forest); font-size: 10px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
   .task-all-btn:hover { color: var(--orange); }
+  .task-archive-btn { color: #9a8f7d; }
+  .task-archive-btn:hover { color: #a9472d; }
   .task-summary { margin-top: 15px; padding-top: 13px; border-top: 1px dashed var(--line); color: var(--muted); font-size: 11px; line-height: 1.6; }
   .task-empty { padding: 22px 8px; text-align: center; color: var(--muted); font-size: 12px; line-height: 1.8; border: 1px dashed var(--line); border-radius: 13px; }
+  .archive-panel { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .archive-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 8px; color: var(--muted); font-size: 10px; font-weight: 700; }
+  .archive-count { display: inline-grid; place-items: center; min-width: 19px; height: 17px; padding: 0 5px; margin-left: 5px; border-radius: 999px; background: #eee6d7; color: #7f7565; font-size: 9px; vertical-align: 1px; }
+  .archive-hint { color: #a79e8e; font-size: 9px; font-weight: 400; }
+  .archive-list { display: grid; gap: 6px; margin-top: 8px; }
+  .archive-item { display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 6px 8px; border: 1px dashed #e1d7c5; border-radius: 9px; background: #faf7ef; }
+  .archive-name { min-width: 0; flex: 1; color: #6f756b; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .archive-records { flex: none; color: #a29a8b; font-size: 9px; white-space: nowrap; }
+  .archive-restore, .archive-view { flex: none; border: 0; background: transparent; padding: 0; font-size: 9px; cursor: pointer; white-space: nowrap; }
+  .archive-restore { color: var(--forest); font-weight: 700; }
+  .archive-view { color: #9a8f7d; text-decoration: underline; text-underline-offset: 2px; }
+  .archive-restore:hover { color: var(--orange); }
+  .archive-view:hover { color: var(--forest); }
 
   /* Records */
   .records-card { min-height: 190px; }
@@ -416,6 +432,13 @@
         <p class="task-hint">每个任务都有自己独立的打卡月历；颜色越深表示当天段数越多。点日期只看这件事的记录。</p>
         <div class="task-calendars" id="taskCalendars"></div>
         <div class="task-summary" id="monthSummary"></div>
+        <div class="archive-panel" id="archivePanel" hidden>
+          <div class="archive-head">
+            <span>已归档任务<span class="archive-count" id="archiveCount">0</span></span>
+            <span class="archive-hint">只保留记录，不显示日历</span>
+          </div>
+          <div class="archive-list" id="archiveList"></div>
+        </div>
       </section>
     </div>
   </main>
@@ -455,7 +478,7 @@
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const PRIORITY_LABELS = { high: '重要', normal: '普通', low: '次要' };
 
-  let state = { records: [], running: null, selectedDate: dateKey(), selectedTask: null, favorites: [], hiddenRecent: [], weeklyGoals: [], fixedTasks: [] };
+  let state = { records: [], running: null, selectedDate: dateKey(), selectedTask: null, favorites: [], hiddenRecent: [], weeklyGoals: [], fixedTasks: [], archivedTasks: [] };
   let viewMonth = new Date();
   viewMonth.setDate(1);
   let selectedWeekStart = dateKey(startOfWeek(new Date()));
@@ -467,6 +490,7 @@
     if (Array.isArray(saved.records)) state.records = saved.records.filter(r => r && r.name && Number.isFinite(r.seconds) && r.start);
     if (Array.isArray(saved.favorites)) state.favorites = [...new Set(saved.favorites.filter(n => typeof n === 'string' && n.trim()).map(n => n.trim()))];
     if (Array.isArray(saved.hiddenRecent)) state.hiddenRecent = [...new Set(saved.hiddenRecent.filter(n => typeof n === 'string' && n.trim()).map(n => n.trim()))];
+    if (Array.isArray(saved.archivedTasks)) state.archivedTasks = [...new Set(saved.archivedTasks.filter(n => typeof n === 'string' && n.trim()).map(n => n.trim()))];
     if (Array.isArray(saved.weeklyGoals)) {
       state.weeklyGoals = saved.weeklyGoals.filter(goal => goal && typeof goal.name === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(goal.weekStart || '')).map(goal => ({
         id: typeof goal.id === 'string' && goal.id ? goal.id : uid(),
@@ -520,7 +544,8 @@
         favorites: state.favorites,
         hiddenRecent: state.hiddenRecent,
         weeklyGoals: state.weeklyGoals,
-        fixedTasks: state.fixedTasks
+        fixedTasks: state.fixedTasks,
+        archivedTasks: state.archivedTasks
       }));
     } catch (err) { toast('浏览器存储不可用，刷新后可能丢失记录'); }
   };
@@ -629,7 +654,8 @@
     const list = Array.isArray(data) ? data : (data && Array.isArray(data.records) ? data.records : []);
     const goalList = data && !Array.isArray(data) && Array.isArray(data.weeklyGoals) ? data.weeklyGoals : [];
     const fixedList = data && !Array.isArray(data) && Array.isArray(data.fixedTasks) ? data.fixedTasks : [];
-    if (!list.length && !goalList.length && !fixedList.length) throw new Error('备份里没有记录或每周任务');
+    const archivedList = data && !Array.isArray(data) && Array.isArray(data.archivedTasks) ? data.archivedTasks : [];
+    if (!list.length && !goalList.length && !fixedList.length && !archivedList.length) throw new Error('备份里没有记录或每周任务');
     if (list.length > 50000) throw new Error('备份记录过多');
     if (goalList.length > 5000) throw new Error('备份中的每周任务过多');
     if (fixedList.length > 5000) throw new Error('备份中的固定任务过多');
@@ -660,7 +686,8 @@
       if (!fixedByName.has(task.name)) fixedByName.set(task.name, task);
     });
     const fixedTasks = [...fixedByName.values()];
-    if (!records.length && !weeklyGoals.length && !fixedTasks.length) throw new Error('备份里没有可识别的有效数据');
+    const archivedTasks = [...new Set(archivedList.filter(name => typeof name === 'string' && name.trim()).map(name => name.trim()))];
+    if (!records.length && !weeklyGoals.length && !fixedTasks.length && !archivedTasks.length) throw new Error('备份里没有可识别的有效数据');
     return {
       records,
       invalid,
@@ -670,7 +697,8 @@
       duplicateGoals: goalList.length - invalidGoals - weeklyGoals.length,
       fixedTasks,
       invalidFixed,
-      duplicateFixed: fixedList.length - invalidFixed - fixedTasks.length
+      duplicateFixed: fixedList.length - invalidFixed - fixedTasks.length,
+      archivedTasks
     };
   }
 
@@ -684,7 +712,7 @@
   }
 
   function downloadBackup() {
-    if (!state.records.length && !state.weeklyGoals.length && !state.fixedTasks.length) { toast('还没有记录或每周任务可以导出'); return; }
+    if (!state.records.length && !state.weeklyGoals.length && !state.fixedTasks.length && !state.archivedTasks.length) { toast('还没有记录或每周任务可以导出'); return; }
     const exportedAt = new Date();
     const payload = {
       app: 'time-checkin',
@@ -714,7 +742,8 @@
         targetSeconds: task.targetSeconds,
         priority: task.priority || 'normal',
         createdAt: task.createdAt
-      }))
+      })),
+      archivedTasks: [...state.archivedTasks]
     };
     try {
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -730,13 +759,14 @@
       if (state.records.length) parts.push(`${state.records.length} 段记录`);
       if (state.weeklyGoals.length) parts.push(`${state.weeklyGoals.length} 个每周任务`);
       if (state.fixedTasks.length) parts.push(`${state.fixedTasks.length} 个固定任务`);
+      if (state.archivedTasks.length) parts.push(`${state.archivedTasks.length} 个归档任务`);
       toast(`已导出 ${parts.join('、')}`);
     } catch (err) {
       toast('导出失败，请换用 Chrome 或 Edge 浏览器', 4000);
     }
   }
 
-  function openImportModal(records, weeklyGoals, fixedTasks, fileName) {
+  function openImportModal(records, weeklyGoals, fixedTasks, archivedTasks, fileName) {
     const existingIds = new Set(state.records.map(record => record.id));
     const duplicates = records.filter(record => existingIds.has(record.id)).length;
     const existingGoalIds = new Set(state.weeklyGoals.map(goal => goal.id));
@@ -744,6 +774,8 @@
     const duplicateGoals = weeklyGoals.filter(goal => existingGoalIds.has(goal.id) || existingGoalKeys.has(`${goal.weekStart}::${goal.name}`)).length;
     const existingFixed = new Set(state.fixedTasks.map(task => task.name));
     const duplicateFixed = fixedTasks.filter(task => existingFixed.has(task.name)).length;
+    const existingArchived = new Set(state.archivedTasks);
+    const duplicateArchived = archivedTasks.filter(name => existingArchived.has(name)).length;
     const taskCount = new Set(records.map(record => record.name.trim())).size;
     const dates = records.map(record => record.date).sort();
 
@@ -751,6 +783,7 @@
     if (records.length) parts.push(`${records.length} 段记录`);
     if (weeklyGoals.length) parts.push(`${weeklyGoals.length} 个每周任务`);
     if (fixedTasks.length) parts.push(`${fixedTasks.length} 个固定任务`);
+    if (archivedTasks.length) parts.push(`${archivedTasks.length} 个归档任务`);
     let summary = `「${fileName}」中有 ${parts.join('、')}`;
     if (records.length) summary += `，来自 ${taskCount} 个任务，日期从 ${fmtDateKey(dates[0])} 到 ${fmtDateKey(dates[dates.length - 1])}`;
     summary += '。';
@@ -758,6 +791,7 @@
     if (duplicates) skipped.push(`${duplicates} 条记录`);
     if (duplicateGoals) skipped.push(`${duplicateGoals} 个每周任务`);
     if (duplicateFixed) skipped.push(`${duplicateFixed} 个固定任务`);
+    if (duplicateArchived) skipped.push(`${duplicateArchived} 个归档任务`);
     if (skipped.length) summary += `其中 ${skipped.join('、')}当前已存在，合并导入时会跳过。`;
     const ignored = [];
     if (pendingImport && pendingImport.invalid) ignored.push(`${pendingImport.invalid} 条无效记录`);
@@ -769,6 +803,7 @@
     pendingImport.records = records;
     pendingImport.weeklyGoals = weeklyGoals;
     pendingImport.fixedTasks = fixedTasks;
+    pendingImport.archivedTasks = archivedTasks;
     pendingImport.fileName = fileName;
     importReturnFocus = document.activeElement;
     $('importModal').hidden = false;
@@ -796,18 +831,22 @@
     const imported = pendingImport.records || [];
     const importedGoals = pendingImport.weeklyGoals || [];
     const importedFixed = pendingImport.fixedTasks || [];
-    if (!imported.length && !importedGoals.length && !importedFixed.length) return;
+    const importedArchived = pendingImport.archivedTasks || [];
+    if (!imported.length && !importedGoals.length && !importedFixed.length && !importedArchived.length) return;
     let count = 0;
     let goalCount = 0;
     let fixedCount = 0;
+    let archivedCount = 0;
 
     if (mode === 'replace') {
       state.records = imported;
       state.weeklyGoals = importedGoals;
       state.fixedTasks = importedFixed;
+      state.archivedTasks = importedArchived;
       count = imported.length;
       goalCount = importedGoals.length;
       fixedCount = importedFixed.length;
+      archivedCount = importedArchived.length;
     } else {
       const ids = new Set(state.records.map(record => record.id));
       imported.forEach(record => {
@@ -834,7 +873,14 @@
         state.fixedTasks.push(task);
         fixedCount++;
       });
-      if (!count && !goalCount && !fixedCount) {
+      const archivedNames = new Set(state.archivedTasks);
+      importedArchived.forEach(name => {
+        if (archivedNames.has(name)) return;
+        archivedNames.add(name);
+        state.archivedTasks.push(name);
+        archivedCount++;
+      });
+      if (!count && !goalCount && !fixedCount && !archivedCount) {
         closeImportModal();
         toast('备份中的数据都已存在，无需合并', 3600);
         return;
@@ -859,6 +905,7 @@
     if (count) parts.push(`${count} 段记录`);
     if (goalCount) parts.push(`${goalCount} 个每周任务`);
     if (fixedCount) parts.push(`${fixedCount} 个固定任务`);
+    if (archivedCount) parts.push(`${archivedCount} 个归档任务`);
     toast(mode === 'replace' ? `已恢复 ${parts.join('、')}` : `已合并导入 ${parts.join('、')}`, 3200);
   }
 
@@ -876,7 +923,7 @@
       const text = await readFileAsText(file);
       const parsed = parseBackupText(text);
       pendingImport = parsed;
-      openImportModal(parsed.records, parsed.weeklyGoals, parsed.fixedTasks, file.name);
+      openImportModal(parsed.records, parsed.weeklyGoals, parsed.fixedTasks, parsed.archivedTasks, file.name);
     } catch (err) {
       pendingImport = null;
       toast(`导入失败：${err.message}`, 4500);
@@ -943,9 +990,10 @@
     state.favorites = state.favorites.filter(name => existing.has(name));
     state.hiddenRecent = state.hiddenRecent.filter(name => existing.has(name));
     const hidden = new Set(state.hiddenRecent);
-    const favorites = state.favorites.filter(name => !hidden.has(name));
+    const archived = new Set(state.archivedTasks);
+    const favorites = state.favorites.filter(name => !hidden.has(name) && !archived.has(name));
     const favoriteSet = new Set(favorites);
-    const recent = allNames.filter(name => !favoriteSet.has(name) && !hidden.has(name)).slice(0, 4);
+    const recent = allNames.filter(name => !favoriteSet.has(name) && !hidden.has(name) && !archived.has(name)).slice(0, 4);
 
     if (!favorites.length && !recent.length) { wrap.innerHTML = ''; return; }
 
@@ -1030,19 +1078,73 @@
     return names;
   }
 
+  function renderArchivePanel(archivedNames) {
+    const panel = $('archivePanel');
+    const list = $('archiveList');
+    $('archiveCount').textContent = archivedNames.length;
+    if (!archivedNames.length) {
+      panel.hidden = true;
+      list.innerHTML = '';
+      return;
+    }
+    panel.hidden = false;
+    list.innerHTML = '';
+    archivedNames.forEach(name => {
+      const count = state.records.filter(record => record.name.trim() === name).length;
+      const item = document.createElement('div');
+      item.className = 'archive-item';
+      const label = document.createElement('span');
+      label.className = 'archive-name';
+      label.textContent = name;
+      label.title = name;
+      const records = document.createElement('span');
+      records.className = 'archive-records';
+      records.textContent = `${count} 段记录`;
+      const view = document.createElement('button');
+      view.type = 'button';
+      view.className = 'archive-view';
+      view.textContent = '查看记录';
+      view.addEventListener('click', () => {
+        state.selectedTask = name;
+        state.selectedDate = null;
+        renderTaskCalendars();
+        renderRecords();
+      });
+      const restore = document.createElement('button');
+      restore.type = 'button';
+      restore.className = 'archive-restore';
+      restore.textContent = '恢复日历';
+      restore.addEventListener('click', () => {
+        state.archivedTasks = state.archivedTasks.filter(task => task !== name);
+        persist();
+        renderAll();
+        toast(`已恢复「${name}」的打卡日历`);
+      });
+      item.append(label, records, view, restore);
+      list.appendChild(item);
+    });
+  }
+
   function renderTaskCalendars() {
     const year = viewMonth.getFullYear();
     const month = viewMonth.getMonth();
     const monthPrefix = `${year}-${pad(month + 1)}`;
     $('monthLabel').textContent = `${year} 年 ${month + 1} 月`;
 
-    const names = taskNames();
+    const allNames = taskNames();
+    state.archivedTasks = state.archivedTasks.filter(name => allNames.includes(name));
+    const archived = state.archivedTasks.filter(name => allNames.includes(name));
+    const archivedSet = new Set(archived);
+    const names = allNames.filter(name => !archivedSet.has(name));
     const wrap = $('taskCalendars');
     wrap.innerHTML = '';
+    renderArchivePanel(archived);
 
     if (!names.length) {
-      wrap.innerHTML = '<div class="task-empty">完成任务后，这里会出现这件事专属的打卡月历。<br>每件事各自一本，互不混在一起。</div>';
-      $('monthSummary').textContent = '本月还没有打卡记录。';
+      wrap.innerHTML = archived.length
+        ? '<div class="task-empty">当前没有未归档的任务。<br>所有任务都在下方的归档区，记录仍可在「记录明细」里查看。</div>'
+        : '<div class="task-empty">完成任务后，这里会出现这件事专属的打卡月历。<br>每件事各自一本，互不混在一起。</div>';
+      $('monthSummary').textContent = '本月还没有未归档任务的日历。';
       return;
     }
 
@@ -1154,7 +1256,22 @@
         renderTaskCalendars();
         renderRecords();
       });
-      foot.append(footMeta, allBtn);
+      const archiveBtn = document.createElement('button');
+      archiveBtn.type = 'button';
+      archiveBtn.className = 'task-archive-btn';
+      archiveBtn.textContent = '归档';
+      archiveBtn.title = '保留记录，但不再显示这个任务的日历';
+      archiveBtn.setAttribute('aria-label', `归档${name}的日历`);
+      archiveBtn.addEventListener('click', () => {
+        if (!state.archivedTasks.includes(name)) state.archivedTasks.unshift(name);
+        persist();
+        renderAll();
+        toast(`已归档「${name}」的日历，记录仍保留`);
+      });
+      const actions = document.createElement('div');
+      actions.className = 'task-card-actions';
+      actions.append(allBtn, archiveBtn);
+      foot.append(footMeta, actions);
 
       card.append(head, weekdays, grid, foot);
       wrap.appendChild(card);
@@ -1162,7 +1279,8 @@
 
     const monthRecords = state.records.filter(r => r.date.startsWith(monthPrefix));
     const days = new Set(monthRecords.map(r => r.date)).size;
-    $('monthSummary').textContent = `本月共 ${days} 天打卡、${monthRecords.length} 段记录，分布在 ${names.length} 个任务的日历上。`;
+    const archivedNote = archived.length ? `；另有 ${archived.length} 个任务已归档` : '';
+    $('monthSummary').textContent = `本月共 ${days} 天打卡、${monthRecords.length} 段记录，分布在 ${names.length} 个任务的日历上${archivedNote}。`;
   }
 
   function startOfWeek(date) {
@@ -1343,6 +1461,7 @@
     state.fixedTasks.forEach(item => { if (item.name === oldName) item.name = newName; });
     state.favorites = state.favorites.map(name => name === oldName ? newName : name);
     state.hiddenRecent = state.hiddenRecent.map(name => name === oldName ? newName : name);
+    state.archivedTasks = state.archivedTasks.map(name => name === oldName ? newName : name);
     if (state.running && state.running.name === oldName) state.running.name = newName;
     if (state.selectedTask === oldName) state.selectedTask = newName;
     if (!state.running) $('taskInput').value = newName;
@@ -1613,7 +1732,7 @@
     const rangeLabel = [state.selectedTask, dateLabel].filter(Boolean).join(' · ') || '全部记录';
 
     $('recordCount').textContent = records.length;
-    $('exportBtn').disabled = state.records.length === 0 && state.weeklyGoals.length === 0 && state.fixedTasks.length === 0;
+    $('exportBtn').disabled = state.records.length === 0 && state.weeklyGoals.length === 0 && state.fixedTasks.length === 0 && state.archivedTasks.length === 0;
     $('listRange').textContent = rangeLabel;
     $('listRange').title = rangeLabel;
     $('filterClear').classList.toggle('show', !all);
